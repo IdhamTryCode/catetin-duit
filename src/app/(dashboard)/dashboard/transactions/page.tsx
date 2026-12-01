@@ -11,7 +11,7 @@ import { promoActive } from '@/lib/settings'
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string; page?: string }>
+  searchParams: Promise<{ type?: string; page?: string; review?: string }>
 }) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -27,7 +27,9 @@ export default async function TransactionsPage({
   const sp         = await searchParams
   const page       = parsePageParam(sp?.page)
   const pageSize   = PAGE_SIZE
-  const typeFilter = sp?.type
+  // Hanya nilai yang dikenal; nilai lain diabaikan (sebelumnya diteruskan apa adanya ke query).
+  const typeFilter = sp?.type === 'income' || sp?.type === 'expense' ? sp.type : undefined
+  const reviewOnly = sp?.review === '1'
 
   let query = supabase
     .from('transactions')
@@ -37,10 +39,13 @@ export default async function TransactionsPage({
     )
     .eq('user_id', user!.id)
     .is('deleted_at', null)
+    // Urut berdasarkan tanggal transaksi, supaya catatan yang diisi mundur tetap di posisinya.
+    .order('transaction_date', { ascending: false })
     .order('created_at', { ascending: false })
     .range((page - 1) * pageSize, page * pageSize - 1)
 
   if (typeFilter) query = query.eq('type', typeFilter)
+  if (reviewOnly) query = query.eq('needs_review', true)
 
   // Kategori untuk modal Tambah Manual: bawaan (user_id NULL) + milik user
   const [{ data, count }, { data: categoryRows }] = await Promise.all([
@@ -54,11 +59,17 @@ export default async function TransactionsPage({
   const transactions = (data ?? []) as TransactionRow[]
   const categories = (categoryRows ?? []) as Category[]
 
+  const reviewQs = reviewOnly ? 'review=1' : ''
+  const hrefWith = (type: string | undefined, review: boolean) => {
+    const qs = [type ? `type=${type}` : '', review ? 'review=1' : ''].filter(Boolean).join('&')
+    return `/dashboard/transactions${qs ? `?${qs}` : ''}`
+  }
   const filters = [
-    { href: '/dashboard/transactions', label: 'Semua', active: !typeFilter },
-    { href: '/dashboard/transactions?type=income', label: 'Pemasukan', active: typeFilter === 'income' },
-    { href: '/dashboard/transactions?type=expense', label: 'Pengeluaran', active: typeFilter === 'expense' },
+    { href: hrefWith(undefined, reviewOnly), label: 'Semua', active: !typeFilter },
+    { href: hrefWith('income', reviewOnly), label: 'Pemasukan', active: typeFilter === 'income' },
+    { href: hrefWith('expense', reviewOnly), label: 'Pengeluaran', active: typeFilter === 'expense' },
   ]
+  const reviewToggleHref = hrefWith(typeFilter, !reviewOnly)
 
   return (
     <div className="flex flex-col gap-6">
@@ -73,7 +84,7 @@ export default async function TransactionsPage({
             ) : (
               <Link href="/dashboard/subscription" className={`${BTN_SECONDARY} text-cd-muted-2`}>↓ Export CSV</Link>
             )}
-            <AddTransaction categories={categories} />
+            <AddTransaction categories={categories} timezone={timezone} />
           </>
         }
       />
@@ -96,7 +107,21 @@ export default async function TransactionsPage({
               </Link>
             ))}
           </div>
-          <span className="text-[13px] text-cd-muted-2">{count ?? 0} transaksi</span>
+          <div className="flex items-center gap-3">
+            {/* Transaksi dari bot yang ditandai AI kurang yakin */}
+            <Link
+              href={reviewToggleHref}
+              aria-pressed={reviewOnly}
+              className={
+                reviewOnly
+                  ? 'rounded-full bg-[#FFF8EB] px-3 py-1.5 text-[13px] font-bold text-[#6B4A0E] ring-1 ring-[#F2DDB0]'
+                  : 'rounded-full px-3 py-1.5 text-[13px] font-semibold text-cd-muted-2 ring-1 ring-cd-line hover:text-cd-ink'
+              }
+            >
+              {reviewOnly ? '✕ Perlu dicek' : 'Perlu dicek'}
+            </Link>
+            <span className="text-[13px] text-cd-muted-2">{count ?? 0} transaksi</span>
+          </div>
         </div>
         <TransactionsTable
           transactions={transactions}
@@ -105,6 +130,7 @@ export default async function TransactionsPage({
           page={page}
           pageSize={pageSize}
           typeFilter={typeFilter}
+          extraQuery={reviewQs}
           categories={categories}
         />
       </div>

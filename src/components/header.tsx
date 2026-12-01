@@ -46,15 +46,16 @@ export async function Header() {
       </p>
 
       <div className="flex items-center gap-2.5">
-        <span
+        <Link
+          href="/dashboard/subscription"
           className={
             planCfg.variant === 'destructive'
-              ? 'hidden rounded-full bg-[#FDF0F0] px-2.5 py-[5px] text-xs font-bold text-[#8A1F1F] sm:inline-flex'
-              : 'hidden rounded-full bg-cd-tint px-2.5 py-[5px] text-xs font-bold text-cd-primary-hover sm:inline-flex'
+              ? 'inline-flex whitespace-nowrap rounded-full bg-[#FDF0F0] px-2 py-1 text-[11px] font-bold text-[#8A1F1F] sm:px-2.5 sm:py-[5px] sm:text-xs'
+              : 'inline-flex whitespace-nowrap rounded-full bg-cd-tint px-2 py-1 text-[11px] font-bold text-cd-primary-hover sm:px-2.5 sm:py-[5px] sm:text-xs'
           }
         >
           {planCfg.label}
-        </span>
+        </Link>
 
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -80,6 +81,9 @@ export async function Header() {
                   </Link>
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem className="rounded-[9px] p-0">
+                <Link href="/dashboard/telegram" className="w-full px-3 py-2.5 text-sm">Telegram</Link>
+              </DropdownMenuItem>
               <DropdownMenuItem className="rounded-[9px] p-0">
                 <Link href="/dashboard/subscription" className="w-full px-3 py-2.5 text-sm">Langganan</Link>
               </DropdownMenuItem>

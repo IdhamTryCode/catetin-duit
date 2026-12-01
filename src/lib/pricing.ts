@@ -20,3 +20,7 @@ export const PREMIUM_EXTRA = [
   'Pencatatan tanpa batas',
   'Prioritas support',
 ]
+
+/** Ringkasan singkat untuk kartu paket di halaman Langganan (sumber sama dengan landing). */
+export const TRIAL_SUMMARY = ['Catat transaksi via Telegram', 'Dashboard web & grafik cashflow', 'Kategorisasi otomatis oleh AI']
+export const PREMIUM_SUMMARY = ['Semua fitur Trial', ...PREMIUM_EXTRA]

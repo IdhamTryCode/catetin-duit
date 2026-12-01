@@ -196,7 +196,7 @@ export function TelegramConnect({ userId, initial }: { userId: string; initial: 
               disabled={busy}
               className="cursor-pointer rounded-[10px] border border-[#F0C8C8] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#8A1F1F] disabled:opacity-50"
             >
-              {busy ? 'Membuat kode…' : 'Generate Kode Baru'}
+              {busy ? 'Membuat kode…' : 'Buat Kode Baru'}
             </button>
           </div>
         )}
@@ -239,7 +239,7 @@ export function TelegramConnect({ userId, initial }: { userId: string; initial: 
           disabled={busy}
           className="cursor-pointer rounded-xl bg-cd-primary px-5 py-[13px] text-[15px] font-bold text-white hover:bg-cd-primary-hover disabled:opacity-60"
         >
-          {busy ? 'Membuat kode…' : 'Generate Kode'}
+          {busy ? 'Membuat kode…' : 'Buat Kode'}
         </button>
       </div>
     </div>

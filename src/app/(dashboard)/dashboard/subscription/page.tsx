@@ -6,14 +6,14 @@ import { formatIDR } from '@/lib/utils'
 import { TRIAL_DURATION_DAYS, daysLeft } from '@/lib/constants'
 import { getSettings, isPromoActive } from '@/lib/settings'
 import { PageHeader } from '@/components/dashboard/ui'
+import { TRIAL_SUMMARY, PREMIUM_SUMMARY } from '@/lib/pricing'
 
 const WA_NUMBER = '6281329064923'
 
-const TRIAL_ITEMS = ['Catat transaksi via Telegram', 'Dashboard web & grafik cashflow', 'Kategorisasi otomatis oleh AI']
-const PREMIUM_ITEMS = ['Semua fitur Trial', 'Pencatatan tanpa batas', 'Prioritas support']
-
-function buildWaLink(price: number): string {
-  const msg = `Halo CatetinDuit, aku mau berlangganan Premium (${formatIDR(price)}/bulan). Boleh dibantu proses pembayarannya?`
+function buildWaLink(price: number, renew: boolean): string {
+  const msg = renew
+    ? `Halo CatetinDuit, aku mau perpanjang Premium (${formatIDR(price)}/bulan). Boleh dibantu proses pembayarannya?`
+    : `Halo CatetinDuit, aku mau berlangganan Premium (${formatIDR(price)}/bulan). Boleh dibantu proses pembayarannya?`
   return `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`
 }
 
@@ -55,6 +55,11 @@ export default async function SubscriptionPage() {
   const isExpired = !isPremium && !isTrial
   const premiumLeft = daysLeft(profile?.subscription_ends_at)
   const trialLeft = daysLeft(profile?.trial_ends_at)
+  // Tampilkan tombol perpanjang saat masa tenggang atau Premium (berbayar) tinggal <= 7 hari.
+  // Saat promo, Premium dari promo tidak perlu diperpanjang.
+  const canRenew = status === 'grace_period' || (status === 'premium' && premiumLeft !== null && premiumLeft <= 7)
+  const showPayButton = !isPremium || canRenew
+  const renew = status === 'premium' || status === 'grace_period' || status === 'cancelled'
 
   const current = isPremium
     ? {
@@ -121,7 +126,7 @@ export default async function SubscriptionPage() {
             <span className="text-[34px] font-extrabold tracking-[-.03em]">Gratis</span>
             <span className="text-sm text-cd-muted-2">/ {TRIAL_DURATION_DAYS} hari</span>
           </div>
-          <Items items={TRIAL_ITEMS} />
+          <Items items={TRIAL_SUMMARY} />
           {isTrial ? (
             <span className="rounded-xl bg-cd-tint p-3 text-center text-sm font-bold text-cd-primary-hover">Sedang berjalan</span>
           ) : (
@@ -146,26 +151,27 @@ export default async function SubscriptionPage() {
             <span className="text-[34px] font-extrabold tracking-[-.03em]">{formatIDR(price)}</span>
             <span className="text-sm text-cd-muted-2">/ bulan</span>
           </div>
-          <Items items={PREMIUM_ITEMS} />
-          {isPremium ? (
+          <Items items={PREMIUM_SUMMARY} />
+          {!showPayButton ? (
             <span className="rounded-xl bg-cd-tint p-3 text-center text-sm font-bold text-cd-primary-hover">Plan Aktif</span>
           ) : (
             <a
-              href={buildWaLink(price)}
+              href={buildWaLink(price, renew)}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center justify-center gap-2 rounded-xl bg-cd-primary p-3 text-sm font-bold text-white hover:bg-cd-primary-hover"
             >
               <MessageCircle className="h-4 w-4" />
-              {status === 'cancelled' ? 'Perpanjang via WhatsApp' : 'Upgrade via WhatsApp'}
+              {renew ? 'Perpanjang via WhatsApp' : 'Upgrade via WhatsApp'}
             </a>
           )}
         </div>
       </div>
 
-      {!isPremium && (
+      {showPayButton && (
         <p className="m-0 text-[13px] text-cd-muted-2">
           Pembayaran saat ini diproses lewat WhatsApp. Tim kami membantu pembayaran dan mengaktifkan Premium di akunmu.
+          {status === 'premium' && ' Sisa hari Premium-mu tidak hilang — perpanjangan ditambahkan setelahnya.'}
         </p>
       )}
     </div>

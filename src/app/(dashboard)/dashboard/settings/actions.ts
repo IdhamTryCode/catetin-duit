@@ -13,8 +13,10 @@ export async function updateProfile(formData: FormData) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
-  const full_name = formData.get('full_name') as string
-  const timezone = formData.get('timezone') as string
+  const full_name = String(formData.get('full_name') ?? '').trim()
+  const timezone = String(formData.get('timezone') ?? '')
+
+  if (full_name.length > 100) return { error: 'Nama maksimal 100 karakter' }
 
   if (!isValidTimezone(timezone)) {
     return { error: 'Zona waktu tidak valid' }
@@ -23,13 +25,16 @@ export async function updateProfile(formData: FormData) {
   const { error } = await supabase
     .from('profiles')
     .update({
-      full_name,
+      full_name: full_name || null,
       timezone,
       updated_at: new Date().toISOString(),
     })
     .eq('id', user.id)
 
-  if (error) return { error: error.message }
+  if (error) {
+    console.error('[settings/updateProfile]', error.message)
+    return { error: 'Gagal menyimpan profil. Coba lagi.' }
+  }
 
   revalidatePath('/dashboard/settings')
   return { success: true }
@@ -44,11 +49,17 @@ export async function disconnectTelegram() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
-  await supabase
+  const { error } = await supabase
     .from('profiles')
     .update({ telegram_chat_id: null, updated_at: new Date().toISOString() })
     .eq('id', user.id)
 
+  if (error) {
+    console.error('[settings/disconnectTelegram]', error.message)
+    return { error: 'Gagal memutuskan Telegram. Coba lagi.' }
+  }
+
   revalidatePath('/dashboard/settings')
   revalidatePath('/dashboard/telegram')
+  return { success: true }
 }

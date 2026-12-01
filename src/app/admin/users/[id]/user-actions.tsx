@@ -46,6 +46,7 @@ export function UserActions({ user, isSelf, premiumPrice }: Props) {
       if (res?.error) toast.error(res.error)
       else {
         toast.success(label)
+        if (typeof res.emailError === 'string') toast.warning(`Email konfirmasi gagal terkirim: ${res.emailError}`)
         router.refresh()
       }
     })

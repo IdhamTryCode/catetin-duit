@@ -83,6 +83,7 @@ function ResetPasswordForm() {
                 <Input
                   id="password"
                   type="password"
+                  autoComplete="new-password"
                   placeholder="Min. 8 karakter"
                   required
                   minLength={8}
@@ -95,6 +96,7 @@ function ResetPasswordForm() {
                 <Input
                   id="confirm"
                   type="password"
+                  autoComplete="new-password"
                   placeholder="Ulangi password baru"
                   required
                   value={confirm}

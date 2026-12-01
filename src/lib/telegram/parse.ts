@@ -12,10 +12,14 @@
  */
 
 import { z } from 'zod'
+import { todayYmd, isValidYmd } from '@/lib/dates'
+
+const TZ = process.env.USER_DEFAULT_TIMEZONE || 'Asia/Jakarta'
 
 const TransactionSchema = z.object({
   type: z.enum(['income', 'expense']),
-  amount: z.number().positive().max(1e12),
+  // Rupiah bulat ≥ 1. Pecahan dibulatkan (lihat transform di bawah).
+  amount: z.number().max(1e12).refine((n) => Math.round(n) >= 1, 'amount harus ≥ 1'),
   category: z.string().min(1).transform((v) => v.slice(0, 100)),
   // Potong, jangan tolak: LLM kadang menyalin pesan panjang apa adanya ke
   // deskripsi. Menolaknya membuat transaksi yang sebenarnya valid gagal
@@ -25,6 +29,27 @@ const TransactionSchema = z.object({
   /** -1 = kemarin, -7 = minggu lalu. Dipakai kalau transaction_date kosong. */
   date_offset: z.number().int().min(-3650).max(0).optional(),
   transaction_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).transform((tx) => {
+  // `review` = perlu dicek pengguna (needs_review). Nilai LLM yang meragukan
+  // tidak ditolak — transaksinya tetap disimpan, tapi ditandai.
+  let review = false
+  const amount = Math.round(tx.amount)
+  if (amount !== tx.amount || amount < 100) review = true
+
+  let transaction_date = tx.transaction_date
+  if (transaction_date !== undefined) {
+    const today = todayYmd(TZ)
+    if (!isValidYmd(transaction_date)) {
+      // Mis. "2026-02-30" — Postgres akan menolak. Pakai hari ini, tandai.
+      transaction_date = undefined
+      review = true
+    } else if (transaction_date > today) {
+      // Transaksi adalah kejadian yang sudah lewat; tanggal masa depan = salah tangkap.
+      transaction_date = today
+      review = true
+    }
+  }
+  return { ...tx, amount, transaction_date, review }
 })
 
 export const ParsedSchema = z.discriminatedUnion('action', [
@@ -148,6 +173,12 @@ export interface ParseResult {
   ok: boolean
   parsed?: Parsed
   error?: string
+  /**
+   * true = layanan LLM tidak bisa dipakai (belum dikonfigurasi, HTTP error,
+   * timeout, jaringan). Bedakan dari "pesan tidak bisa diurai" supaya pengguna
+   * tidak disalahkan saat kredit/kunci API bermasalah.
+   */
+  unavailable?: boolean
   elapsedMs: number
 }
 
@@ -163,7 +194,7 @@ export async function parseMessage(text: string, categories?: CategoryHint[]): P
   const model = process.env.LLM_MODEL
 
   if (!baseUrl || !apiKey || !model) {
-    return { ok: false, error: 'LLM belum dikonfigurasi', elapsedMs: 0 }
+    return { ok: false, unavailable: true, error: 'LLM belum dikonfigurasi', elapsedMs: 0 }
   }
 
   const controller = new AbortController()
@@ -197,6 +228,7 @@ ${datePrompt()}` },
     if (!res.ok) {
       return {
         ok: false,
+        unavailable: true,
         error: `LLM HTTP ${res.status}`,
         elapsedMs: Date.now() - started,
       }
@@ -205,7 +237,7 @@ ${datePrompt()}` },
     const body = await res.json()
     const content: unknown = body?.choices?.[0]?.message?.content
     if (typeof content !== 'string') {
-      return { ok: false, error: 'LLM tidak mengembalikan teks', elapsedMs: Date.now() - started }
+      return { ok: false, unavailable: true, error: 'LLM tidak mengembalikan teks', elapsedMs: Date.now() - started }
     }
 
     let raw: unknown
@@ -234,6 +266,7 @@ ${datePrompt()}` },
     const aborted = err instanceof Error && err.name === 'AbortError'
     return {
       ok: false,
+      unavailable: true,
       error: aborted ? 'LLM timeout' : `LLM error: ${(err as Error).message}`,
       elapsedMs: Date.now() - started,
     }

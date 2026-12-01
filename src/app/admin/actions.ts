@@ -7,6 +7,7 @@ import { addDays } from 'date-fns'
 import { SUBSCRIPTION_DURATION_DAYS } from '@/lib/constants'
 import { getSettings, saveSetting } from '@/lib/settings'
 import { sendBroadcastEmail, sendPaymentSuccessEmail } from '@/lib/email'
+import { isValidYmd } from '@/lib/dates'
 
 /** Hasil action admin: `error` terisi jika gagal, selain itu data tambahan. */
 type Result = { error?: string; success?: boolean } & Record<string, unknown>
@@ -97,15 +98,36 @@ export async function adminUpdateUserStatus(formData: FormData) {
     if (!ADMIN_STATUSES.includes(status)) return { error: 'Status tidak valid' }
 
     const current = await getProfile(userId)
+    if (!current) return { error: 'User tidak ditemukan' }
+    const now = new Date()
     const update: Record<string, unknown> = { subscription_status: status }
     if (status === 'premium') {
-      update.subscription_ends_at = extendFrom(current?.subscription_ends_at, SUBSCRIPTION_DURATION_DAYS)
-      if (current?.subscription_status !== 'premium') update.subscription_started_at = new Date().toISOString()
+      // Sudah Premium dengan masa aktif berjalan → jangan tambah 30 hari diam-diam
+      // tiap kali "Terapkan" diklik. Perpanjangan berbayar lewat "Catat pembayaran".
+      const stillActive = current.subscription_status === 'premium'
+        && !!current.subscription_ends_at && new Date(current.subscription_ends_at) > now
+      if (stillActive) {
+        return { error: 'User sudah Premium. Untuk memperpanjang, pakai "Catat & aktifkan Premium" atau ubah tanggal.' }
+      }
+      update.subscription_ends_at = extendFrom(current.subscription_ends_at, SUBSCRIPTION_DURATION_DAYS)
+      if (current.subscription_status !== 'premium') update.subscription_started_at = now.toISOString()
+    }
+    // Status berbasis waktu tanpa tanggal = akses selamanya (cron memakai .lt() yang
+    // tidak cocok dengan NULL). Isi tanggal default bila kosong atau sudah lewat.
+    if (status === 'trial' && (!current.trial_ends_at || new Date(current.trial_ends_at) <= now)) {
+      update.trial_ends_at = addDays(now, 7).toISOString()
+    }
+    if (status === 'grace_period' && !current.subscription_ends_at) {
+      update.subscription_ends_at = now.toISOString()
     }
 
     const res = await updateProfile(adminId, userId, 'admin.set_status', update)
     if (res.error) return res
-    return { success: true, subscription_ends_at: (update.subscription_ends_at as string) ?? null }
+    return {
+      success: true,
+      subscription_ends_at: (update.subscription_ends_at as string) ?? null,
+      trial_ends_at: (update.trial_ends_at as string) ?? null,
+    }
   })
 }
 
@@ -131,7 +153,12 @@ export async function adminExtendTrial(userId: string, days: number) {
   return withAdmin(async (adminId) => {
     if (!Number.isInteger(days) || days < 1 || days > 365) return { error: 'Jumlah hari 1–365' }
     const current = await getProfile(userId)
-    const trialEnds = extendFrom(current?.trial_ends_at, days)
+    if (!current) return { error: 'User tidak ditemukan' }
+    // Mengubah status ke 'trial' akan menimpa Premium yang masih berjalan.
+    if (current.subscription_status === 'premium' || current.subscription_status === 'grace_period') {
+      return { error: 'User sedang Premium/masa tenggang — perpanjang Premium, bukan trial.' }
+    }
+    const trialEnds = extendFrom(current.trial_ends_at, days)
     const res = await updateProfile(adminId, userId, 'admin.extend_trial', { subscription_status: 'trial', trial_ends_at: trialEnds })
     if (res.error) return res
     return { success: true, trial_ends_at: trialEnds }
@@ -197,15 +224,18 @@ export async function adminRecordPayment(input: {
     const res = await updateProfile(adminId, userId, 'admin.record_payment', { ...update })
     if (res.error) return res
 
+    let emailError: string | null = null
     if (sendEmail && current.email) {
       try {
-        await sendPaymentSuccessEmail(current.email, current.full_name ?? 'Pengguna', Math.round(amount), orderId, ends)
+        const r = await sendPaymentSuccessEmail(current.email, current.full_name ?? 'Pengguna', Math.round(amount), orderId, ends)
+        if (r.error) emailError = r.error.message
       } catch (e) {
-        console.error('[admin/payment-email]', e)
+        emailError = e instanceof Error ? e.message : String(e)
       }
+      if (emailError) console.error('[admin/payment-email]', emailError)
     }
     revalidatePath('/admin/payments')
-    return { success: true, subscription_ends_at: ends }
+    return { success: true, subscription_ends_at: ends, emailError }
   })
 }
 
@@ -239,7 +269,7 @@ export async function adminUpdateSettings(input: {
 }) {
   return withAdmin(async (adminId) => {
     const { promoEnabled, promoUntil, premiumPrice, graceDays } = input
-    if (promoUntil && !/^\d{4}-\d{2}-\d{2}$/.test(promoUntil)) return { error: 'Tanggal promo tidak valid' }
+    if (promoUntil && !isValidYmd(promoUntil)) return { error: 'Tanggal promo tidak valid' }
     if (!Number.isInteger(premiumPrice) || premiumPrice < 1000) return { error: 'Harga minimal Rp 1.000' }
     if (!Number.isInteger(graceDays) || graceDays < 0 || graceDays > 30) return { error: 'Masa tenggang 0–30 hari' }
 

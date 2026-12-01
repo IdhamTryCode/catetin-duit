@@ -1,14 +1,28 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { type Category } from '@/types'
 import { CdModal, FIELD, LABEL, TypeToggle } from '@/components/dashboard/modal'
 import { BTN_PRIMARY, BTN_SECONDARY } from '@/components/dashboard/ui'
+import { AmountInput } from '@/components/dashboard/amount-input'
+import { parseAmountInput } from '@/lib/amount'
+import { todayYmd } from '@/lib/dates'
 import { createTransaction } from './actions'
 
 /** Tombol "+ Tambah Manual" + modal. Memakai server action createTransaction yang sama. */
-export function AddTransaction({ categories, label = '+ Tambah Manual' }: { categories: Category[]; label?: string }) {
+export function AddTransaction({
+  categories,
+  timezone,
+  label = '+ Tambah Manual',
+}: {
+  categories: Category[]
+  /** Zona waktu profil user, untuk tanggal default "hari ini". */
+  timezone: string
+  label?: string
+}) {
+  const router = useRouter()
   const [open, setOpen] = useState(false)
   const [type, setType] = useState<'expense' | 'income'>('expense')
   const [amount, setAmount] = useState('')
@@ -26,29 +40,37 @@ export function AddTransaction({ categories, label = '+ Tambah Manual' }: { cate
     setDescription('')
     setCategoryId('')
     lastCategory.current = { expense: '', income: '' }
-    setDate(new Date().toISOString().slice(0, 10))
+    // Hari ini menurut zona waktu user, bukan UTC (sebelum 07:00 WIB UTC masih kemarin).
+    setDate(todayYmd(timezone))
     setOpen(true)
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (!Number(amount)) {
-      toast.error('Jumlah harus lebih dari 0')
+    const value = parseAmountInput(amount)
+    if (value === null) {
+      toast.error('Nominal belum valid — contoh: 25000, 25rb, 1,5jt')
       return
     }
     setSaving(true)
     const fd = new FormData()
-    fd.append('amount', amount)
+    fd.append('amount', String(value))
     fd.append('type', type)
     fd.append('description', description)
     fd.append('category_id', categoryId)
     fd.append('transaction_date', date)
-    // Saat sukses, createTransaction memanggil redirect() dan promise-nya bisa
-    // tidak pernah resolve, jadi modal ditutup lebih dulu; error tetap via toast.
-    setOpen(false)
+    // Modal baru ditutup setelah tersimpan; kalau gagal, isian tetap ada untuk dicoba lagi.
     try {
       const result = await createTransaction(fd)
-      if (result?.error) toast.error(result.error)
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      setOpen(false)
+      toast.success('Transaksi tersimpan')
+      router.refresh()
+    } catch {
+      toast.error('Koneksi bermasalah. Coba lagi.')
     } finally {
       setSaving(false)
     }
@@ -73,18 +95,11 @@ export function AddTransaction({ categories, label = '+ Tambah Manual' }: { cate
           />
           <label className={LABEL}>
             Nominal
-            <input
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
-              inputMode="numeric"
-              placeholder="25000"
-              className={`${FIELD} text-xl font-bold`}
-              autoFocus
-            />
+            <AmountInput value={amount} onChange={setAmount} className={`${FIELD} text-xl font-bold`} autoFocus />
           </label>
           <label className={LABEL}>
             Keterangan
-            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Beli kopi" className={FIELD} />
+            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Beli kopi" maxLength={500} className={FIELD} />
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label className={LABEL}>

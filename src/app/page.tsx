@@ -115,7 +115,7 @@ export default async function HomePage() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2 md:ml-0">
-            <Link href="/login" className="hidden rounded-[10px] px-3.5 py-[9px] text-sm font-semibold text-cd-ink hover:bg-cd-tint sm:block">
+            <Link href="/login" className="rounded-[10px] px-2.5 py-[9px] text-sm font-semibold text-cd-ink hover:bg-cd-tint sm:px-3.5">
               Masuk
             </Link>
             <Link

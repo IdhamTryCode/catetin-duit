@@ -129,17 +129,18 @@ if [ -f "$stamp" ]; then
 fi
 echo "$now" > "$stamp"
 
-msg="🚨 *Catetin Duit — peringatan*%0A%0A"
+# Teks polos tanpa parse_mode: pesan error dari Telegram/Supabase bisa berisi
+# _ * [ yang membuat Markdown gagal diurai — dan alert-nya sendiri ikut hilang.
+msg="🚨 Catetin Duit — peringatan"$'\n\n'
 for p in "${problems[@]}"; do
-  msg="${msg}• ${p}%0A"
+  msg="${msg}• ${p}"$'\n'
 done
-msg="${msg}%0A_$(date '+%d %b %Y %H:%M %Z')_"
+msg="${msg}"$'\n'"$(date '+%d %b %Y %H:%M %Z')"
 
 if [ -n "${TOKEN:-}" ]; then
   curl -s -m 20 -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
-    -d "chat_id=${OWNER_CHAT_ID}" \
-    -d "parse_mode=Markdown" \
-    -d "text=${msg}" > /dev/null || true
+    --data-urlencode "chat_id=${OWNER_CHAT_ID}" \
+    --data-urlencode "text=${msg}" > /dev/null || true
 fi
 
 echo "$(date -Is) MASALAH: ${problems[*]}"

@@ -1,6 +1,6 @@
 import { type SupabaseClient } from '@supabase/supabase-js'
-import { format } from 'date-fns'
-import { PLAN_LIMITS, type Plan } from '@/lib/constants'
+import { dayRangeUtc } from '@/lib/dates'
+import { PLAN_LIMITS, VALID_TIMEZONES, DEFAULT_TIMEZONE, type Plan } from '@/lib/constants'
 
 /**
  * Check whether a user can still create a transaction today based on their plan's
@@ -13,6 +13,7 @@ export async function checkDailyTransactionLimit(
   supabase: SupabaseClient,
   userId: string,
   plan: Plan,
+  tz?: string | null,
 ): Promise<{ allowed: boolean; used: number; limit: number }> {
   // `plan` sudah hasil resolvePlan(subscription_status) — termasuk override promo.
   const limit = PLAN_LIMITS[plan].dailyTransactions
@@ -22,8 +23,11 @@ export async function checkDailyTransactionLimit(
     return { allowed: true, used: 0, limit: Infinity }
   }
 
-  const todayStart = `${format(new Date(), 'yyyy-MM-dd')}T00:00:00.000Z`
-  const todayEnd   = `${format(new Date(), 'yyyy-MM-dd')}T23:59:59.999Z`
+  // "Hari ini" mengikuti zona waktu user (default WIB), bukan hari UTC server —
+  // sebelumnya kuota baru reset pukul 07:00 WIB.
+  const { start: todayStart, end: todayEnd } = dayRangeUtc(
+    tz && (VALID_TIMEZONES as readonly string[]).includes(tz) ? tz : DEFAULT_TIMEZONE,
+  )
 
   const { count, error } = await supabase
     .from('transactions')
@@ -31,7 +35,7 @@ export async function checkDailyTransactionLimit(
     .eq('user_id', userId)
     .is('deleted_at', null)
     .gte('created_at', todayStart)
-    .lte('created_at', todayEnd)
+    .lt('created_at', todayEnd)
 
   if (error) {
     // Fail open — don't block users if the count query errors

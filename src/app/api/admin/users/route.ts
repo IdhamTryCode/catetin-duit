@@ -55,7 +55,10 @@ export async function GET(request: NextRequest) {
   if (telegram === '0') query = query.is('telegram_chat_id', null)
 
   const { data, error } = await query
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    console.error('[api/admin/users]', error.message)
+    return NextResponse.json({ error: 'Gagal memuat daftar user' }, { status: 500 })
+  }
 
   let users = (data ?? []).map((u) => ({ ...u, ends_at: endsAt(u) }))
   if (expiring) {

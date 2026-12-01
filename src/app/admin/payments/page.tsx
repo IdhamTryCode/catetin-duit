@@ -1,9 +1,10 @@
 import Link from 'next/link'
-import { startOfMonth } from 'date-fns'
+import { fromZonedTime } from 'date-fns-tz'
 import { createAdminClient } from '@/utils/supabase/admin'
 import { formatIDR } from '@/lib/utils'
 import { CARD, PageHeader } from '@/components/dashboard/ui'
 import { StatCard } from '../ui'
+import { monthRangeYmd } from '@/lib/dates'
 
 const fmt = (iso: string) =>
   new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
@@ -22,11 +23,13 @@ const ACTION_LABEL: Record<string, string> = {
 
 export default async function AdminPaymentsPage() {
   const db = createAdminClient()
-  const [{ data: payments }, { data: logs }] = await Promise.all([
+  // Total dihitung dari SEMUA pembayaran lunas (hanya kolom ringan), bukan dari 100 baris tabel.
+  const [{ data: payments }, { data: logs }, { data: allPaid }] = await Promise.all([
     db.from('payments').select('id, user_id, amount, status, payment_method, paid_at, created_at, merchant_order_id, raw_webhook_payload')
       .order('created_at', { ascending: false }).limit(100),
     db.from('audit_logs').select('id, action, user_id, record_id, table_name, new_values, created_at')
       .like('action', 'admin.%').order('created_at', { ascending: false }).limit(50),
+    db.from('payments').select('amount, paid_at, created_at').eq('status', 'paid'),
   ])
 
   const ids = Array.from(new Set([
@@ -42,9 +45,11 @@ export default async function AdminPaymentsPage() {
   }
 
   const paid = (payments ?? []).filter((p) => p.status === 'paid')
-  const monthStart = startOfMonth(new Date()).getTime()
-  const thisMonth = paid.filter((p) => new Date(p.paid_at ?? p.created_at).getTime() >= monthStart)
-  const sum = (rows: typeof paid) => rows.reduce((a, p) => a + p.amount, 0)
+  const paidAll = allPaid ?? []
+  // Awal bulan menurut WIB (server berjalan di UTC).
+  const monthStart = fromZonedTime(`${monthRangeYmd('Asia/Jakarta').start}T00:00:00`, 'Asia/Jakarta').getTime()
+  const thisMonth = paidAll.filter((p) => new Date(p.paid_at ?? p.created_at).getTime() >= monthStart)
+  const sum = (rows: { amount: number }[]) => rows.reduce((a, p) => a + p.amount, 0)
 
   return (
     <div className="flex flex-col gap-6">
@@ -52,7 +57,7 @@ export default async function AdminPaymentsPage() {
 
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
         <StatCard label="PENDAPATAN BULAN INI" value={formatIDR(sum(thisMonth))} note={`${thisMonth.length} pembayaran`} tone="dark" />
-        <StatCard label="TOTAL TERCATAT" value={formatIDR(sum(paid))} note={`${paid.length} pembayaran lunas`} />
+        <StatCard label="TOTAL TERCATAT" value={formatIDR(sum(paidAll))} note={`${paidAll.length} pembayaran lunas`} />
       </div>
 
       <section className={`${CARD} overflow-x-auto`}>

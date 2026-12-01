@@ -3,7 +3,34 @@ import { TRIAL_DURATION_DAYS, SUBSCRIPTION_PRICE } from '@/lib/constants'
 import { formatIDR } from '@/lib/utils'
 import { escapeHtml } from '@/lib/security'
 
-const resend = new Resend(process.env.RESEND_API_KEY)
+// Klien dibuat saat pertama dipakai, bukan saat modul dimuat: tanpa RESEND_API_KEY
+// (mis. build lokal) `new Resend()` melempar error dan menggagalkan seluruh build.
+let client: Resend | null = null
+
+type SendPayload = { from: string; to: string; subject: string; html: string }
+type SendResult = Awaited<ReturnType<Resend['emails']['send']>>
+
+/**
+ * Kirim email lewat Resend. Resend TIDAK melempar error saat gagal — hasilnya
+ * `{ data, error }`. Pemanggil wajib memeriksa `error` (atau pakai `assertSent`).
+ */
+async function send(payload: SendPayload): Promise<SendResult> {
+  if (!process.env.RESEND_API_KEY) {
+    return { data: null, error: { name: 'missing_api_key', message: 'RESEND_API_KEY belum diset' } } as SendResult
+  }
+  client ??= new Resend(process.env.RESEND_API_KEY)
+  return client.emails.send(payload)
+}
+
+/** Lempar error jika pengiriman gagal, agar bisa ditangkap try/catch biasa. */
+export function assertSent(r: { error: { message: string } | null }): void {
+  if (r.error) throw new Error(r.error.message)
+}
+
+/** Format tanggal di WIB — server Vercel berjalan di UTC. */
+function formatDateWib(iso: string, opts: Intl.DateTimeFormatOptions): string {
+  return new Date(iso).toLocaleDateString('id-ID', { ...opts, timeZone: 'Asia/Jakarta' })
+}
 
 // TODO: Ganti ke domain sendiri setelah verifikasi di resend.com/domains
 const FROM = process.env.EMAIL_FROM ?? 'Catetin Duit <onboarding@resend.dev>'
@@ -95,7 +122,7 @@ export async function sendWelcomeEmail(to: string, name: string) {
     ${p('<small style="color:#71717a">Setelah terhubung, cukup chat ke bot untuk mencatat transaksi kapanpun dan dimanapun.</small>')}
   `)
 
-  return resend.emails.send({
+  return send({
     from: FROM,
     to,
     subject: `Selamat datang di Catetin Duit, ${firstName}!`,
@@ -112,7 +139,7 @@ export async function sendWelcomeEmail(to: string, name: string) {
  */
 export async function sendTrialReminderEmail(to: string, name: string, daysLeft: number, trialEndsAt: string, price: number = SUBSCRIPTION_PRICE) {
   const firstName = escapeHtml(name.split(' ')[0])
-  const formattedDate = new Date(trialEndsAt).toLocaleDateString('id-ID', {
+  const formattedDate = formatDateWib(trialEndsAt, {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   })
   const priceFormatted = formatIDR(price)
@@ -131,7 +158,7 @@ export async function sendTrialReminderEmail(to: string, name: string, daysLeft:
     ${p('<small style="color:#71717a">Tidak ingin lanjut? Data kamu tetap aman, kamu bisa akses dashboard web selama 30 hari.</small>')}
   `)
 
-  return resend.emails.send({
+  return send({
     from: FROM,
     to,
     subject: `⏰ Trial Catetin Duit berakhir ${daysLeft === 1 ? 'besok' : `dalam ${daysLeft} hari`}`,
@@ -159,7 +186,7 @@ export async function sendTrialExpiredEmail(to: string, name: string, price: num
     ${button('Upgrade Premium Sekarang', `${APP_URL}/dashboard/subscription`)}
   `)
 
-  return resend.emails.send({
+  return send({
     from: FROM,
     to,
     subject: '😔 Trial Catetin Duit kamu sudah berakhir',
@@ -184,7 +211,7 @@ export async function sendPaymentSuccessEmail(
 ) {
   const firstName = escapeHtml(name.split(' ')[0])
   const formattedAmount = formatIDR(amount)
-  const formattedDate = new Date(subscriptionEndsAt).toLocaleDateString('id-ID', {
+  const formattedDate = formatDateWib(subscriptionEndsAt, {
     day: 'numeric', month: 'long', year: 'numeric',
   })
 
@@ -192,7 +219,7 @@ export async function sendPaymentSuccessEmail(
     ${h1('Pembayaran berhasil! 🎉')}
     ${p(`Halo ${firstName}, pembayaran Premium Catetin Duit kamu berhasil diproses.`)}
     ${infoBox([
-      `💳 Nomor referensi: <strong>${reference}</strong>`,
+      `💳 Nomor referensi: <strong>${escapeHtml(reference)}</strong>`,
       `💰 Nominal: <strong>${formattedAmount}</strong>`,
       `📅 Premium aktif hingga: <strong>${formattedDate}</strong>`,
       `✅ Status: <strong>Berhasil</strong>`,
@@ -201,7 +228,7 @@ export async function sendPaymentSuccessEmail(
     ${button('Lihat Dashboard', `${APP_URL}/dashboard`)}
   `)
 
-  return resend.emails.send({
+  return send({
     from: FROM,
     to,
     subject: '✅ Pembayaran Premium Catetin Duit berhasil',
@@ -224,7 +251,7 @@ export async function sendPaymentFailedEmail(to: string, name: string) {
     ${p('<small style="color:#71717a">Butuh bantuan? Balas email ini dan tim kami siap membantu.</small>')}
   `)
 
-  return resend.emails.send({
+  return send({
     from: FROM,
     to,
     subject: '❌ Pembayaran Catetin Duit tidak berhasil',
@@ -241,7 +268,7 @@ export async function sendPaymentFailedEmail(to: string, name: string) {
  */
 export async function sendPremiumExpiringEmail(to: string, name: string, daysLeft: number, subscriptionEndsAt: string, price: number = SUBSCRIPTION_PRICE) {
   const firstName = escapeHtml(name.split(' ')[0])
-  const formattedDate = new Date(subscriptionEndsAt).toLocaleDateString('id-ID', {
+  const formattedDate = formatDateWib(subscriptionEndsAt, {
     day: 'numeric', month: 'long', year: 'numeric',
   })
   const priceFormatted = formatIDR(price)
@@ -257,7 +284,7 @@ export async function sendPremiumExpiringEmail(to: string, name: string, daysLef
     ${button('Perpanjang Premium', `${APP_URL}/dashboard/subscription`)}
   `)
 
-  return resend.emails.send({
+  return send({
     from: FROM,
     to,
     subject: `⏰ Premium Catetin Duit berakhir dalam ${daysLeft} hari`,
@@ -278,5 +305,5 @@ export async function sendBroadcastEmail(to: string, name: string, subject: stri
     ${p(body)}
     ${button('Buka Dashboard', `${APP_URL}/dashboard`)}
   `)
-  return resend.emails.send({ from: FROM, to, subject, html })
+  return send({ from: FROM, to, subject, html })
 }

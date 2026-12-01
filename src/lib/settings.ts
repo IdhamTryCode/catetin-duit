@@ -69,7 +69,14 @@ export function isPromoActive(s: AppSettings): boolean {
   if (FREE_PROMO) return true
   if (!s.promo.enabled) return false
   if (!s.promo.until) return true
-  return Date.now() <= new Date(`${s.promo.until}T23:59:59+07:00`).getTime()
+  const end = new Date(`${s.promo.until}T23:59:59+07:00`).getTime()
+  // Tanggal rusak (mis. tersimpan sebelum validasi) → anggap tanpa batas, jangan
+  // diam-diam mematikan promo yang sengaja dinyalakan admin.
+  if (Number.isNaN(end)) {
+    console.warn('[settings] promo.until tidak valid:', s.promo.until)
+    return true
+  }
+  return Date.now() <= end
 }
 
 /** Pintasan: promo aktif untuk request ini. */

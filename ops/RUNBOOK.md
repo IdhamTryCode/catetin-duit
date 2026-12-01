@@ -17,8 +17,19 @@ Vercel Cron (01:00 UTC / 08:00 WIB) → /api/cron/daily
    └─ premium lewat → grace_period (3 hari) → cancelled
 ```
 
-Bot memblokir status `trial_expired` dan `cancelled` (kecuali FREE_PROMO aktif).
+Bot memblokir status `trial_expired` dan `cancelled`, juga `trial` yang
+`trial_ends_at`-nya sudah lewat walau cron belum jalan (kecuali promo aktif).
 Web tetap bisa dibuka, dengan akses terbatas.
+
+Balasan bot memakai `parse_mode: HTML`; semua teks dari pengguna/LLM/DB di-escape.
+Kalau Telegram tetap menolak format, pesan dikirim ulang sebagai teks polos.
+
+### Alert gangguan LLM
+
+Set env opsional `TELEGRAM_OWNER_CHAT_ID` (chat id pemilik, angka) di Vercel.
+Saat LLM tidak bisa dipakai (kunci dicabut, kredit habis, provider down,
+timeout), pengguna mendapat pesan "bot sedang gangguan" — bukan "pesan tidak
+dimengerti" — dan pemilik mendapat alert Telegram maksimal 1x per jam.
 
 ## VM (opsional, di luar jalur produksi)
 
@@ -40,11 +51,19 @@ Jalankan manual: `bash scripts/healthcheck.sh` (exit 0 = sehat).
 ## Webhook Telegram
 
 ```bash
-# daftarkan / cek status / hapus
-curl -X POST   "https://www.catetinduit.de/api/webhooks/telegram/setup?secret=$CRON_SECRET"
-curl           "https://www.catetinduit.de/api/webhooks/telegram/setup?secret=$CRON_SECRET"
-curl -X DELETE "https://www.catetinduit.de/api/webhooks/telegram/setup?secret=$CRON_SECRET"
+# Secret lewat header (jangan di URL — URL tercatat di log & history shell)
+AUTH="Authorization: Bearer $CRON_SECRET"
+URL=https://www.catetinduit.de/api/webhooks/telegram/setup
+
+curl -X POST   -H "$AUTH" "$URL"          # daftarkan (pesan yang antre TIDAK dibuang)
+curl -X POST   -H "$AUTH" "$URL?drop=1"   # daftarkan + buang antrean lama
+curl           -H "$AUTH" "$URL"          # cek status
+curl -X DELETE -H "$AUTH" "$URL"          # hapus = bot BERHENTI menjawab
 ```
+
+Token bot Telegram tidak kedaluwarsa, tapi langsung mati bila di-revoke di
+@BotFather. Setelah ganti token atau `TELEGRAM_WEBHOOK_SECRET` di Vercel:
+redeploy, lalu jalankan POST di atas lagi.
 
 Tes cepat setelah deploy: kirim `/bantuan`, `/riwayat`, `beli kopi 25rb` ke bot.
 

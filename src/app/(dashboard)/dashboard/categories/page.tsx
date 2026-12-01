@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import { CdModal } from '@/components/dashboard/modal'
-import { BTN_PRIMARY, BTN_SECONDARY, CARD, PageHeader } from '@/components/dashboard/ui'
+import { BTN_PRIMARY, BTN_SECONDARY, CARD, PageHeader, initialsOf } from '@/components/dashboard/ui'
 import { CategoryForm } from './category-form'
 import { deleteCategory } from './actions'
 import { type Category } from '@/types'
@@ -57,7 +57,7 @@ function CategoryRow({
         }`}
         aria-hidden
       >
-        {category.name.slice(0, 2)}
+        {initialsOf(category.name)}
       </div>
       <span className="min-w-0 flex-1 truncate text-sm font-semibold">{category.name}</span>
 
@@ -66,7 +66,7 @@ function CategoryRow({
           <button
             type="button"
             onClick={() => setIsEditOpen(true)}
-            className="cursor-pointer rounded-lg px-2 py-1 text-[13px] font-semibold text-cd-placeholder hover:bg-cd-bg hover:text-cd-ink"
+            className="cursor-pointer rounded-lg px-2 py-1 text-[13px] font-semibold text-cd-muted-2 hover:bg-cd-bg hover:text-cd-ink"
           >
             Edit
           </button>
@@ -74,7 +74,7 @@ function CategoryRow({
             type="button"
             onClick={handleDelete}
             disabled={isPending}
-            className="cursor-pointer rounded-lg px-2 py-1 text-[13px] font-semibold text-cd-placeholder hover:bg-[#FDF0F0] hover:text-cd-expense disabled:opacity-50"
+            className="cursor-pointer rounded-lg px-2 py-1 text-[13px] font-semibold text-cd-muted-2 hover:bg-[#FDF0F0] hover:text-cd-expense disabled:opacity-50"
           >
             Hapus
           </button>
@@ -125,11 +125,14 @@ export default function CategoriesPage() {
   const [data, setData] = useState<PageData | null>(null)
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
 
   const load = useCallback(async () => {
     try {
       setData(await fetchPageData())
+      setLoadError(false)
     } catch {
+      setLoadError(true)
       toast.error('Gagal memuat kategori')
     } finally {
       setIsLoading(false)
@@ -150,7 +153,24 @@ export default function CategoriesPage() {
     )
   }
 
-  if (!data) return null
+  if (!data) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title="Kategori" subtitle="Kelola kategori transaksimu" />
+        <div className={`${CARD} flex flex-col items-center gap-3 px-6 py-12 text-center`}>
+          <span className="text-base font-bold">{loadError ? 'Kategori gagal dimuat' : 'Belum ada data'}</span>
+          <span className="max-w-[320px] text-sm text-cd-muted-2">Periksa koneksi internetmu lalu coba lagi.</span>
+          <button
+            type="button"
+            onClick={() => { setIsLoading(true); load() }}
+            className={BTN_SECONDARY}
+          >
+            Coba lagi
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   const { plan, userCategories, defaultCategories } = data
   const limit = PLAN_LIMITS[plan].customCategories
@@ -179,7 +199,7 @@ export default function CategoriesPage() {
 
       {limit === 0 && (
         <div className="rounded-[14px] border border-[#F2DDB0] bg-[#FFF8EB] px-[18px] py-3.5 text-sm text-[#6B5A36]">
-          <strong className="text-[#6B4A0E]">Trial kamu sudah berakhir.</strong> Upgrade ke Premium untuk membuat kategori sendiri.
+          <strong className="text-[#6B4A0E]">Akses Premium kamu sedang tidak aktif.</strong> Upgrade atau perpanjang Premium untuk membuat kategori sendiri.
         </div>
       )}
 

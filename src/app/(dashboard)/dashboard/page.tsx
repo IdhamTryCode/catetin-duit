@@ -1,6 +1,4 @@
 import { createClient } from '@/utils/supabase/server'
-import { startOfMonth, endOfMonth, subMonths, format } from 'date-fns'
-import { id as idLocale } from 'date-fns/locale'
 import Link from 'next/link'
 import { BTN_PRIMARY, CARD, PageHeader, TxIcon } from '@/components/dashboard/ui'
 import { type RecentTransaction, type ChartDataPoint, getJoinedCategory } from '@/types'
@@ -8,6 +6,11 @@ import { OverviewChart } from './overview-chart'
 import { formatIDR, formatDateShort } from '@/lib/utils'
 import { TRIAL_WARNING_THRESHOLD_DAYS, daysLeft as daysUntil } from '@/lib/constants'
 import { getSettings, isPromoActive } from '@/lib/settings'
+import { monthRangeYmd } from '@/lib/dates'
+
+const MONTH_FMT = (year: number, month: number, style: 'long' | 'short') =>
+  new Intl.DateTimeFormat('id-ID', { month: style, ...(style === 'long' ? { year: 'numeric' } : {}), timeZone: 'UTC' })
+    .format(new Date(Date.UTC(year, month - 1, 1)))
 
 /** Tampilkan peringatan Premium saat sisa hari <= nilai ini (sama dengan email pengingat H-3). */
 const PREMIUM_WARNING_THRESHOLD_DAYS = 3
@@ -24,11 +27,11 @@ interface DashboardData {
  * Uses a single query for the 6-month chart data instead of 6 separate queries,
  * then aggregates client-side by month key (YYYY-MM).
  */
-async function getDashboardData(userId: string): Promise<DashboardData> {
+async function getDashboardData(userId: string, timezone: string): Promise<DashboardData> {
   const supabase = await createClient()
-  const now = new Date()
-  const monthStart = startOfMonth(now)
-  const monthEnd = endOfMonth(now)
+  // "Bulan ini" mengikuti zona waktu user, bukan jam server (UTC) — tanpa ini
+  // tanggal 1 pukul 00:00–07:00 WIB masih menampilkan bulan lalu.
+  const month = monthRangeYmd(timezone)
 
   // Current month summary
   const { data: transactions } = await supabase
@@ -36,8 +39,8 @@ async function getDashboardData(userId: string): Promise<DashboardData> {
     .select('amount, type')
     .eq('user_id', userId)
     .is('deleted_at', null)
-    .gte('transaction_date', format(monthStart, 'yyyy-MM-dd'))
-    .lte('transaction_date', format(monthEnd, 'yyyy-MM-dd'))
+    .gte('transaction_date', month.start)
+    .lt('transaction_date', month.end)
 
   const income = transactions?.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0) ?? 0
   const expense = transactions?.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0) ?? 0
@@ -48,12 +51,12 @@ async function getDashboardData(userId: string): Promise<DashboardData> {
     .select('id, amount, type, description, transaction_date, needs_review, categories(name, icon)')
     .eq('user_id', userId)
     .is('deleted_at', null)
+    .order('transaction_date', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(4)
 
   // ── 6-month chart data: single query instead of 6 separate queries ──────────
-  const sixMonthsAgo = format(startOfMonth(subMonths(now, 5)), 'yyyy-MM-dd')
-  const today = format(monthEnd, 'yyyy-MM-dd')
+  const sixMonthsAgo = monthRangeYmd(timezone, -5).start
 
   const { data: chartTx } = await supabase
     .from('transactions')
@@ -61,7 +64,7 @@ async function getDashboardData(userId: string): Promise<DashboardData> {
     .eq('user_id', userId)
     .is('deleted_at', null)
     .gte('transaction_date', sixMonthsAgo)
-    .lte('transaction_date', today)
+    .lt('transaction_date', month.end)
 
   // Group transactions by month key (YYYY-MM) and accumulate totals
   const monthlyTotals: Record<string, { income: number; expense: number }> = {}
@@ -75,10 +78,10 @@ async function getDashboardData(userId: string): Promise<DashboardData> {
   // Build ordered chartData for the last 6 months
   const chartData: ChartDataPoint[] = []
   for (let i = 5; i >= 0; i--) {
-    const monthDate = subMonths(now, i)
-    const key = format(monthDate, 'yyyy-MM')
+    const m = monthRangeYmd(timezone, -i)
+    const key = m.start.slice(0, 7)
     chartData.push({
-      month: format(monthDate, 'MMM', { locale: idLocale }),
+      month: MONTH_FMT(m.year, m.month, 'short'),
       income: monthlyTotals[key]?.income ?? 0,
       expense: monthlyTotals[key]?.expense ?? 0,
     })
@@ -103,18 +106,16 @@ export default async function DashboardPage() {
     .single()
 
   const timezone = profile?.timezone ?? 'Asia/Jakarta'
-  const { income, expense, recentTransactions, chartData } = await getDashboardData(user!.id)
+  const { income, expense, recentTransactions, chartData } = await getDashboardData(user!.id, timezone)
   const netCashflow = income - expense
 
-  const trialEndsAt = profile?.trial_ends_at ? new Date(profile.trial_ends_at) : null
-  const daysLeft = trialEndsAt
-    ? Math.ceil((trialEndsAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-    : null
+  const daysLeft = daysUntil(profile?.trial_ends_at)
 
   const premiumLeft = daysUntil(profile?.subscription_ends_at)
   const settings = await getSettings()
   const promo = isPromoActive(settings)
-  const currentMonth = format(new Date(), 'MMMM yyyy', { locale: idLocale })
+  const thisMonth = monthRangeYmd(timezone)
+  const currentMonth = MONTH_FMT(thisMonth.year, thisMonth.month, 'long')
   const hasData = recentTransactions.length > 0
 
   return (
@@ -139,7 +140,9 @@ export default async function DashboardPage() {
       {!promo && profile?.subscription_status === 'trial' && daysLeft !== null && daysLeft <= TRIAL_WARNING_THRESHOLD_DAYS && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#F2DDB0] bg-[#FFF8EB] px-6 py-4">
           <div className="flex flex-col gap-0.5">
-            <span className="text-[15px] font-bold text-[#6B4A0E]">Trial berakhir dalam {daysLeft} hari</span>
+            <span className="text-[15px] font-bold text-[#6B4A0E]">
+              {daysLeft === 0 ? 'Trial berakhir hari ini' : `Trial berakhir dalam ${daysLeft} hari`}
+            </span>
             <span className="text-sm text-[#6B5A36]">Upgrade ke Premium supaya pencatatan via Telegram tetap jalan.</span>
           </div>
           <Link href="/dashboard/subscription" className={BTN_PRIMARY}>Upgrade</Link>
@@ -154,6 +157,18 @@ export default async function DashboardPage() {
             </span>
             <span className="text-sm text-[#6B5A36]">
               Perpanjang sebelum {settings.graceDays} hari masa tenggang habis supaya pencatatan via Telegram tetap jalan.
+            </span>
+          </div>
+          <Link href="/dashboard/subscription" className={BTN_PRIMARY}>Perpanjang</Link>
+        </div>
+      )}
+
+      {profile?.subscription_status === 'grace_period' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#F2DDB0] bg-[#FFF8EB] px-6 py-4">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[15px] font-bold text-[#6B4A0E]">Premium sudah berakhir — masa tenggang</span>
+            <span className="text-sm text-[#6B5A36]">
+              Akses masih penuh selama masa tenggang. Perpanjang sekarang supaya pencatatan via Telegram tidak terhenti.
             </span>
           </div>
           <Link href="/dashboard/subscription" className={BTN_PRIMARY}>Perpanjang</Link>

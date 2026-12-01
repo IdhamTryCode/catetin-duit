@@ -2,12 +2,13 @@
 
 import { useTransition } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { formatInTimeZone } from 'date-fns-tz'
 import { id as idLocale } from 'date-fns/locale'
 import { type Category, type TransactionRow, getJoinedCategory } from '@/types'
 import { BTN_SECONDARY, TxIcon } from '@/components/dashboard/ui'
-import { deleteTransaction } from './actions'
+import { deleteTransaction, restoreTransaction } from './actions'
 import { AddTransaction } from './add-transaction'
 import { formatIDR } from '@/lib/utils'
 
@@ -18,22 +19,50 @@ interface Props {
   page: number
   pageSize: number
   typeFilter?: string
+  /** Query string filter tambahan (mis. "review=1") yang ikut dibawa di tautan halaman. */
+  extraQuery?: string
   categories: Category[]
 }
 
 const SOURCE_LABEL: Record<string, string> = { telegram: 'Telegram', web: 'Manual', import: 'Import' }
 
-export function TransactionsTable({ transactions, timezone, totalCount, page, pageSize, typeFilter, categories }: Props) {
+export function TransactionsTable({ transactions, timezone, totalCount, page, pageSize, typeFilter, extraQuery, categories }: Props) {
+  const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const totalPages = Math.ceil(totalCount / pageSize)
-  const pageHref = (p: number) => `?${typeFilter ? `type=${typeFilter}&` : ''}page=${p}`
+  const pageHref = (p: number) =>
+    `?${typeFilter ? `type=${typeFilter}&` : ''}${extraQuery ? `${extraQuery}&` : ''}page=${p}`
 
+  async function handleRestore(id: string) {
+    const result = await restoreTransaction(id)
+    if (!result.ok) {
+      toast.error(result.error)
+      return
+    }
+    toast.success('Transaksi dikembalikan')
+    router.refresh()
+  }
+
+  // Hapus langsung (soft delete) dengan tombol "Urungkan" di toast — lebih cepat
+  // daripada dialog konfirmasi, dan salah ketuk di HP bisa dibatalkan.
   function handleDelete(id: string) {
     startTransition(async () => {
       const formData = new FormData()
       formData.append('id', id)
-      await deleteTransaction(formData)
-      toast.success('Transaksi berhasil dihapus')
+      try {
+        const result = await deleteTransaction(formData)
+        if (!result.ok) {
+          toast.error(result.error)
+          return
+        }
+        toast.success('Transaksi dihapus', {
+          action: { label: 'Urungkan', onClick: () => void handleRestore(id) },
+          duration: 6000,
+        })
+        router.refresh()
+      } catch {
+        toast.error('Koneksi bermasalah. Coba lagi.')
+      }
     })
   }
 
@@ -44,7 +73,7 @@ export function TransactionsTable({ transactions, timezone, totalCount, page, pa
         <span className="max-w-[320px] text-sm text-cd-muted-2">Mulai catat via bot Telegram atau tambah manual</span>
         <div className="mt-2.5 flex flex-wrap justify-center gap-2">
           <Link href="/dashboard/telegram" className={BTN_SECONDARY}>Hubungkan Telegram</Link>
-          <AddTransaction categories={categories} />
+          <AddTransaction categories={categories} timezone={timezone} />
         </div>
       </div>
     )
@@ -77,7 +106,7 @@ export function TransactionsTable({ transactions, timezone, totalCount, page, pa
             <div className="flex flex-shrink-0">
               <Link
                 href={`/dashboard/transactions/${tx.id}/edit`}
-                className="rounded-lg px-2 py-1.5 text-[13px] font-semibold text-cd-placeholder hover:bg-cd-bg hover:text-cd-ink"
+                className="rounded-lg px-2 py-1.5 text-[13px] font-semibold text-cd-muted-2 hover:bg-cd-bg hover:text-cd-ink"
               >
                 Edit
               </Link>
@@ -86,7 +115,7 @@ export function TransactionsTable({ transactions, timezone, totalCount, page, pa
                 title="Hapus"
                 disabled={isPending}
                 onClick={() => handleDelete(tx.id)}
-                className="cursor-pointer rounded-lg px-2 py-1.5 text-[13px] font-semibold text-cd-placeholder hover:bg-[#FDF0F0] hover:text-cd-expense disabled:opacity-50"
+                className="cursor-pointer rounded-lg px-2 py-1.5 text-[13px] font-semibold text-cd-muted-2 hover:bg-[#FDF0F0] hover:text-cd-expense disabled:opacity-50"
               >
                 Hapus
               </button>

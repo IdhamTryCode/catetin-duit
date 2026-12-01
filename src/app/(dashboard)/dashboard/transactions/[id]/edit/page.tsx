@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { CARD, PageHeader } from '@/components/dashboard/ui'
 import { TransactionForm } from '../../transaction-form'
 import { type Category } from '@/types'
+import { DEFAULT_TIMEZONE } from '@/lib/constants'
 
 interface Props {
   params: Promise<{ id: string }>
@@ -43,6 +44,7 @@ export default async function EditTransactionPage({ params }: Props) {
       <div className={`${CARD} p-6`}>
           <TransactionForm
             categories={(categories ?? []) as Category[]}
+            timezone={DEFAULT_TIMEZONE}
             initialValues={{
               id: transaction.id,
               amount: Number(transaction.amount),

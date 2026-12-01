@@ -16,8 +16,21 @@ export function safeEqual(a: string, b: string): boolean {
  * yang membuat browser pindah ke domain lain (open redirect).
  */
 export function safeNextPath(next: string | null | undefined, fallback = '/dashboard'): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\') || /[\r\n]/.test(next)) return fallback
-  return next
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return fallback
+  // Karakter kontrol (termasuk TAB) dibuang diam-diam oleh parser URL browser:
+  // "/\t/evil.com" menjadi "//evil.com" → pindah domain. Tolak semuanya.
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(next)) return fallback
+
+  // Lapis kedua: resolusi URL sungguhan harus tetap di origin yang sama.
+  const base = 'https://internal.invalid'
+  try {
+    const u = new URL(next, base)
+    if (u.origin !== base || !u.pathname.startsWith('/')) return fallback
+    return u.pathname + u.search + u.hash
+  } catch {
+    return fallback
+  }
 }
 
 /** Escape teks untuk disisipkan ke HTML (email). */

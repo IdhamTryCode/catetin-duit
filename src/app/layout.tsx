@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/nextjs'
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google'
 import './globals.css'
 import { Toaster } from '@/components/ui/sonner'
@@ -16,10 +16,17 @@ const jetBrainsMono = JetBrains_Mono({
   weight: ['500', '600'],
 })
 
+// viewportFit 'cover' supaya env(safe-area-inset-*) terisi di iPhone (bottom nav tidak tertutup home bar).
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+}
+
 export function generateMetadata(): Metadata {
   return {
     title: 'Catetin Duit — Asisten Keuangan AI via Telegram',
-    description: 'Catat transaksi keuangan otomatis via Telegram dengan AI. Dashboard web interaktif untuk laporan keuangan bisnis kamu.',
+    description: 'Catat transaksi keuangan otomatis via Telegram dengan AI. Dashboard web interaktif untuk laporan keuangan pribadi kamu.',
     icons: {
       icon: '/favicon.ico',
     },

@@ -109,8 +109,15 @@ function TelegramCard({ connected }: { connected: boolean }) {
   async function handleDisconnect() {
     if (!confirm('Yakin ingin memutuskan koneksi Telegram?')) return
     setIsDisconnecting(true)
-    await disconnectTelegram()
-    setIsDisconnecting(false)
+    try {
+      const result = await disconnectTelegram()
+      if (result && 'error' in result && result.error) toast.error(result.error)
+      else toast.success('Telegram diputuskan')
+    } catch {
+      toast.error('Koneksi bermasalah. Coba lagi.')
+    } finally {
+      setIsDisconnecting(false)
+    }
   }
 
   return (

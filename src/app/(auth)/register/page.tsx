@@ -66,7 +66,7 @@ export default function RegisterPage() {
               <FormItem>
                 <FormLabel className="text-sm font-semibold">Nama Lengkap</FormLabel>
                 <FormControl>
-                  <Input placeholder="Nama kamu" className={AUTH_INPUT} {...field} />
+                  <Input placeholder="Nama kamu" autoComplete="name" className={AUTH_INPUT} {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -79,7 +79,7 @@ export default function RegisterPage() {
               <FormItem>
                 <FormLabel className="text-sm font-semibold">Email</FormLabel>
                 <FormControl>
-                  <Input placeholder="nama@email.com" type="email" className={AUTH_INPUT} {...field} />
+                  <Input placeholder="nama@email.com" type="email" autoComplete="email" className={AUTH_INPUT} {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -95,6 +95,7 @@ export default function RegisterPage() {
                   <div className="relative">
                     <Input
                       placeholder="Minimal 8 karakter"
+                      autoComplete="new-password"
                       type={showPassword ? 'text' : 'password'}
                       className={cn(AUTH_INPUT, 'pr-[72px]')}
                       {...field}
@@ -120,7 +121,7 @@ export default function RegisterPage() {
               <FormItem>
                 <FormLabel className="text-sm font-semibold">Konfirmasi Password</FormLabel>
                 <FormControl>
-                  <Input placeholder="Ulangi password" type={showPassword ? 'text' : 'password'} className={AUTH_INPUT} {...field} />
+                  <Input placeholder="Ulangi password" autoComplete="new-password" type={showPassword ? 'text' : 'password'} className={AUTH_INPUT} {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>

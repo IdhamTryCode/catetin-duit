@@ -8,6 +8,26 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Parsed } from './parse'
+import { escapeHtml as esc } from '@/lib/security'
+
+/**
+ * Semua balasan bot dikirim dengan parse_mode HTML (lihat api.ts). Teks apa pun
+ * yang berasal dari pengguna, LLM, atau database WAJIB lewat `esc()`; markup
+ * hanya <b>, <i>, <code> di template tetap.
+ */
+
+/** Potong teks panjang untuk balasan (deskripsi bisa sampai 500 karakter). */
+function short(text: string, max = 80): string {
+  return text.length > max ? text.slice(0, max - 1) + '…' : text
+}
+
+/** Kategori yang dipakai saat menyimpan transaksi. */
+export interface CategoryRow {
+  id: string
+  name: string
+  type: string
+  user_id: string | null
+}
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://catetin-duit.vercel.app'
 const BLOCKED_STATUSES = ['trial_expired', 'cancelled']
@@ -71,8 +91,16 @@ function formatYmdLabel(ymd: string): string {
   })
 }
 
-export function subscriptionBlocked(profile: Profile): boolean {
-  return !FREE_PROMO && BLOCKED_STATUSES.includes(profile.subscription_status)
+export function subscriptionBlocked(profile: Profile, now: Date = new Date()): boolean {
+  if (FREE_PROMO) return false
+  if (BLOCKED_STATUSES.includes(profile.subscription_status)) return true
+  // Trial yang sudah lewat tapi belum diubah cron harian (jalan 08:00 WIB, atau gagal)
+  // tetap diblokir, sama seperti di web.
+  return (
+    profile.subscription_status === 'trial' &&
+    !!profile.trial_ends_at &&
+    new Date(profile.trial_ends_at).getTime() < now.getTime()
+  )
 }
 
 export const MSG = {
@@ -84,37 +112,57 @@ export const MSG = {
     `🔒 Langganan kamu sudah berakhir.\n\n` +
     `Perpanjang Premium di:\n${APP_URL}/dashboard/subscription`,
   welcome:
-    `Halo! 👋 Selamat datang di *Catetin Duit*.\n\n` +
+    `Halo! 👋 Selamat datang di <b>Catetin Duit</b>.\n\n` +
     `Untuk menghubungkan akun:\n` +
     `1. Daftar atau login di: ${APP_URL}/register\n` +
     `2. Buka halaman Telegram di dashboard\n` +
     `3. Salin kode 6 karakter yang muncul\n` +
-    `4. Kirim ke sini: \`/connect KODE_KAMU\`\n\n` +
+    `4. Kirim ke sini: <code>/connect KODE_KAMU</code>\n\n` +
     `Belum punya akun? Daftar gratis di: ${APP_URL}/register`,
   badCode:
     `❌ Kode harus 6 karakter (huruf & angka).\n\n` +
     `Ambil kode baru di: ${APP_URL}/dashboard/telegram`,
   help:
-    `📖 *Panduan Catetin Duit*\n\n` +
+    `📖 <b>Panduan Catetin Duit</b>\n\n` +
     `Catat keuangan cukup dengan chat biasa!\n\n` +
-    `📌 *Cara Mencatat:*\n` +
-    `• Pengeluaran: _beli makan siang 35rb_\n` +
-    `• Pemasukan: _terima bayaran client 2jt_\n` +
-    `• Beberapa: _beli bensin 50rb dan dapat gofood 500rb_\n\n` +
-    `📊 *Perintah:*\n` +
+    `📌 <b>Cara Mencatat:</b>\n` +
+    `• Pengeluaran: <i>beli makan siang 35rb</i>\n` +
+    `• Pemasukan: <i>terima bayaran client 2jt</i>\n` +
+    `• Beberapa: <i>beli bensin 50rb dan dapat gofood 500rb</i>\n\n` +
+    `📊 <b>Perintah:</b>\n` +
     `/riwayat — 5 transaksi terakhir\n` +
     `/ringkasan — Ringkasan keuangan bulan ini\n` +
     `/bantuan — Panduan ini\n` +
     `/connect KODE — Hubungkan ulang akun\n\n` +
-    `🌐 *Dashboard Web:*\n${APP_URL}/dashboard\n\n` +
-    `💡 *Tips:*\n` +
+    `🌐 <b>Dashboard Web:</b>\n${APP_URL}/dashboard\n\n` +
+    `💡 <b>Tips:</b>\n` +
     `• Bot paham singkatan: rb = ribu, jt = juta\n` +
     `• Bisa catat beberapa transaksi sekaligus\n` +
     `• Edit & hapus tersedia di dashboard web`,
   genericError: '❌ Terjadi kesalahan. Coba lagi beberapa saat.',
   cannotParse:
     'Hmm, aku tidak bisa mendeteksi transaksi dari pesan itu.\n\n' +
-    'Coba tulis seperti: _beli kopi 25rb_ atau _gajian 5 juta_.',
+    'Coba tulis seperti: <i>beli kopi 25rb</i> atau <i>gajian 5 juta</i>.',
+  /** Layanan pengurai (LLM) sedang tidak bisa dihubungi — bukan salah pengguna. */
+  parserDown:
+    '⚠️ Bot sedang gangguan sebentar, pesanmu belum tercatat.\n\n' +
+    'Coba kirim ulang beberapa menit lagi, atau catat lewat dashboard:\n' +
+    `${APP_URL}/dashboard/transactions`,
+  mediaUnsupported:
+    '📷 Maaf, aku belum bisa membaca foto, stiker, file, atau pesan suara.\n\n' +
+    'Ketik saja transaksinya, misalnya: <i>beli kopi 25rb</i>',
+  tooManyConnect:
+    '⏳ Terlalu banyak percobaan menghubungkan akun. Coba lagi dalam 1 jam.',
+}
+
+/** Balasan /start untuk chat yang sudah terhubung. */
+export function alreadyConnected(profile: Profile): string {
+  const name = profile.full_name ? esc(profile.full_name.split(' ')[0]) : 'Kamu'
+  return (
+    `Halo ${name}! 👋 Telegram ini sudah terhubung ke <b>Catetin Duit</b>.\n\n` +
+    `Langsung kirim transaksi, misalnya <i>beli kopi 25rb</i>.\n\n` +
+    MSG.help
+  )
 }
 
 export async function findProfileByChatId(
@@ -127,6 +175,7 @@ export async function findProfileByChatId(
     .from('profiles')
     .select('id, full_name, subscription_status, trial_ends_at, telegram_chat_id')
     .eq('telegram_chat_id', chatId)
+    .is('deleted_at', null)
     .limit(1)
   return data?.[0] ?? null
 }
@@ -201,33 +250,48 @@ export async function handleConnect(
     return `⚠️ Telegram ini sudah terhubung ke akun Catetin Duit yang lain.\n\nPutuskan dulu di: ${APP_URL}/dashboard/settings`
   }
 
+  // Tandai kode terpakai SECARA ATOMIK sebelum menautkan profil: dua /connect
+  // bersamaan dengan kode yang sama hanya bisa dimenangkan satu.
+  const { data: claimed, error: claimErr } = await db
+    .from('connect_codes')
+    .update({ used_at: new Date().toISOString() })
+    .eq('id', cc.id)
+    .is('used_at', null)
+    .select('id')
+  if (claimErr) return MSG.genericError
+  if (!claimed || claimed.length === 0) {
+    return `❌ Kode sudah pernah digunakan.\n\nBuat kode baru di: ${APP_URL}/dashboard/telegram`
+  }
+
   const { error } = await db
     .from('profiles')
     .update({ telegram_chat_id: chatId, updated_at: new Date().toISOString() })
     .eq('id', profile.id)
 
-  if (error) return MSG.genericError
+  if (error) {
+    // Kembalikan kode supaya pengguna bisa mencoba lagi dengan kode yang sama.
+    await db.from('connect_codes').update({ used_at: null }).eq('id', cc.id)
+    return MSG.genericError
+  }
 
-  await db.from('connect_codes').update({ used_at: new Date().toISOString() }).eq('id', cc.id)
-
-  const name = profile.full_name ? profile.full_name.split(' ')[0] : 'Kamu'
+  const name = profile.full_name ? esc(profile.full_name.split(' ')[0]) : 'Kamu'
   const trialEnd = profile.trial_ends_at
     ? new Date(profile.trial_ends_at).toLocaleDateString('id-ID', {
-        day: 'numeric', month: 'long', year: 'numeric',
+        day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ,
       })
     : '-'
 
   return (
-    `Halo ${name}! 🎉 Akun berhasil terhubung ke *Catetin Duit*.\n\n` +
+    `Halo ${name}! 🎉 Akun berhasil terhubung ke <b>Catetin Duit</b>.\n\n` +
     `Sekarang kamu bisa langsung catat keuangan:\n\n` +
-    `📌 *Cara Pakai:*\n` +
-    `• Pengeluaran: _beli makan siang 35rb_\n` +
-    `• Pemasukan: _gajian 5 juta_\n\n` +
-    `📊 *Perintah:*\n` +
+    `📌 <b>Cara Pakai:</b>\n` +
+    `• Pengeluaran: <i>beli makan siang 35rb</i>\n` +
+    `• Pemasukan: <i>gajian 5 juta</i>\n\n` +
+    `📊 <b>Perintah:</b>\n` +
     `/riwayat — Transaksi terakhir\n` +
     `/ringkasan — Ringkasan bulan ini\n` +
     `/bantuan — Panduan lengkap\n\n` +
-    `🗓️ Trial aktif hingga: *${trialEnd}*\n` +
+    (profile.subscription_status === 'trial' ? `🗓️ Trial aktif hingga: <b>${trialEnd}</b>\n` : '') +
     `Dashboard: ${APP_URL}/dashboard`
   )
 }
@@ -246,20 +310,21 @@ export async function handleHistory(db: SupabaseClient, profile: Profile): Promi
 
   if (error) return MSG.genericError
   if (!data || data.length === 0) {
-    return `📭 Belum ada transaksi yang dicatat.\n\nMulai dengan kirim pesan seperti:\n_beli kopi 25rb_ atau _gajian 5 juta_`
+    return `📭 Belum ada transaksi yang dicatat.\n\nMulai dengan kirim pesan seperti:\n<i>beli kopi 25rb</i> atau <i>gajian 5 juta</i>`
   }
 
   const lines = data.map((tx) => {
     const emoji = tx.type === 'income' ? '📈' : '📉'
     const cat = (tx.categories as { name?: string } | null)?.name || 'Lainnya'
-    const date = new Date(tx.transaction_date).toLocaleDateString('id-ID', {
-      day: 'numeric', month: 'short',
+    // transaction_date = 'yyyy-MM-dd' (tanpa jam) → format sebagai UTC supaya tidak bergeser.
+    const date = new Date(`${tx.transaction_date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('id-ID', {
+      day: 'numeric', month: 'short', timeZone: 'UTC',
     })
-    return `${emoji} *${tx.description}*\n   ${formatRupiah(tx.amount)} · ${cat} · ${date}`
+    return `${emoji} <b>${esc(short(tx.description ?? '-'))}</b>\n   ${formatRupiah(tx.amount)} · ${esc(cat)} · ${date}`
   })
 
   return (
-    `📋 *5 Transaksi Terakhir*\n\n` +
+    `📋 <b>5 Transaksi Terakhir</b>\n\n` +
     lines.join('\n\n') +
     `\n\nLihat semua: ${APP_URL}/dashboard/transactions`
   )
@@ -273,8 +338,8 @@ export async function handleSummary(db: SupabaseClient, profile: Profile): Promi
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
   const start = `${year}-${String(month).padStart(2, '0')}-01`
   const end = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-  const monthName = new Date(year, month - 1, 1).toLocaleDateString('id-ID', {
-    month: 'long', year: 'numeric',
+  const monthName = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('id-ID', {
+    month: 'long', year: 'numeric', timeZone: 'UTC',
   })
 
   const { data, error } = await db
@@ -287,7 +352,7 @@ export async function handleSummary(db: SupabaseClient, profile: Profile): Promi
 
   if (error) return MSG.genericError
   if (!data || data.length === 0) {
-    return `📊 *Ringkasan ${monthName}*\n\nBelum ada transaksi bulan ini.\n\nMulai catat dengan kirim pesan seperti:\n_beli kopi 25rb_`
+    return `📊 <b>Ringkasan ${monthName}</b>\n\nBelum ada transaksi bulan ini.\n\nMulai catat dengan kirim pesan seperti:\n<i>beli kopi 25rb</i>`
   }
 
   let income = 0
@@ -308,15 +373,15 @@ export async function handleSummary(db: SupabaseClient, profile: Profile): Promi
   const top = Object.entries(byCat)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
-    .map(([n, a]) => `   • ${n}: ${formatRupiah(a)}`)
+    .map(([n, a]) => `   • ${esc(n)}: ${formatRupiah(a)}`)
     .join('\n')
 
   return (
-    `📊 *Ringkasan ${monthName}*\n\n` +
-    `💰 Pemasukan: *${formatRupiah(income)}*\n` +
-    `💸 Pengeluaran: *${formatRupiah(expense)}*\n` +
-    `${net >= 0 ? '📈' : '📉'} Net Cashflow: *${formatRupiah(net)}*\n\n` +
-    (top ? `📂 *Pengeluaran Terbesar:*\n${top}\n\n` : '') +
+    `📊 <b>Ringkasan ${monthName}</b>\n\n` +
+    `💰 Pemasukan: <b>${formatRupiah(income)}</b>\n` +
+    `💸 Pengeluaran: <b>${formatRupiah(expense)}</b>\n` +
+    `${net >= 0 ? '📈' : '📉'} Net Cashflow: <b>${formatRupiah(net)}</b>\n\n` +
+    (top ? `📂 <b>Pengeluaran Terbesar:</b>\n${top}\n\n` : '') +
     `Total transaksi: ${data.length}\n` +
     `Dashboard lengkap: ${APP_URL}/dashboard`
   )
@@ -330,20 +395,22 @@ export async function handleParsed(
   parsed: Parsed,
   rawMessage: string,
   dedupeKey: string,
+  categories?: CategoryRow[],
 ): Promise<string> {
-  if (parsed.action === 'non_financial') return parsed.message
+  if (parsed.action === 'non_financial') return esc(parsed.message)
 
   if (parsed.action === 'create_category') {
     const name = parsed.name.trim()
+    // ilike tanpa wildcard: escape % dan _ supaya "a_b" tidak cocok dengan "axb".
     const { data: existing } = await db
       .from('categories')
       .select('id, name')
-      .ilike('name', name)
+      .ilike('name', name.replace(/[\\%_]/g, (c) => `\\${c}`))
       .or(`user_id.is.null,user_id.eq.${profile.id}`)
       .limit(1)
 
     if (existing && existing.length > 0) {
-      return `ℹ️ Kategori *${existing[0].name}* sudah ada di daftarmu.`
+      return `ℹ️ Kategori <b>${esc(existing[0].name)}</b> sudah ada di daftarmu.`
     }
 
     const { error } = await db.from('categories').insert({
@@ -355,17 +422,24 @@ export async function handleParsed(
     })
 
     if (error) return '❌ Gagal menambahkan kategori. Coba lagi ya.'
-    return `✅ Kategori *${parsed.icon ? parsed.icon + ' ' : ''}${name}* berhasil ditambahkan!`
+    return `✅ Kategori <b>${esc(`${parsed.icon ? parsed.icon + ' ' : ''}${name}`)}</b> berhasil ditambahkan!`
   }
 
   const today = todayInTz()
   const saved: Array<{ text: string }> = []
+  let duplicates = 0
 
-  // Kategori bawaan + milik user, diambil sekali untuk semua transaksi di pesan ini.
-  const { data: allCats } = await db
-    .from('categories')
-    .select('id, name, type, user_id')
-    .or(`user_id.is.null,user_id.eq.${profile.id}`)
+  // Kategori bawaan + milik user. Route sudah mengambilnya untuk prompt LLM;
+  // query ulang hanya jika tidak diberikan.
+  const allCats: CategoryRow[] =
+    categories ??
+    ((
+      await db
+        .from('categories')
+        .select('id, name, type, user_id')
+        .or(`user_id.is.null,user_id.eq.${profile.id}`)
+    ).data as CategoryRow[] | null) ??
+    []
   const resolveCategory = (name: string, type: 'income' | 'expense') => {
     const fits = (allCats ?? []).filter((c) => c.type === type || c.type === 'both')
     const wanted = name.trim().toLowerCase()
@@ -388,32 +462,34 @@ export async function handleParsed(
     const { error } = await db.from('transactions').insert({
       user_id: profile.id,
       type: tx.type,
-      amount: Math.round(tx.amount),
+      amount: tx.amount,
       category_id: category?.id ?? null,
       description: tx.description,
       source: 'telegram',
       raw_message: rawMessage,
       ai_confidence: tx.confidence,
-      needs_review: tx.confidence < 0.7,
+      needs_review: tx.confidence < 0.7 || tx.review,
       transaction_date: date,
       dedupe_key: `${dedupeKey}:${i}`,
     })
 
-    if (error) {
-      // 23505 = unique_violation → update Telegram terkirim dua kali.
-      // Bukan kegagalan: transaksinya memang sudah tersimpan.
-      if (error.code === '23505') continue
+    if (error && error.code !== '23505') {
       console.error('[telegram] insert gagal:', error.message)
       continue
     }
+    // 23505 = unique_violation → update Telegram terkirim ulang (mis. timeout).
+    // Transaksinya SUDAH tersimpan: tetap tampilkan sebagai tercatat, jangan
+    // bilang gagal — kalau tidak, pengguna mengetik ulang dan tercatat dobel.
+    if (error) duplicates++
 
     // Selalu sebut tanggalnya kalau bukan hari ini, supaya user bisa langsung
     // melihat (dan mengoreksi) bila tanggal yang ditangkap keliru.
     const label = date === today ? null : dateLabel(tx.date_offset) ?? formatYmdLabel(date)
     saved.push({
       text:
-        `${tx.type === 'income' ? '📈' : '📉'} *${tx.description}* — ${formatRupiah(tx.amount)}\n` +
-        `   _${category?.name ?? tx.category}_${label ? ` · ${label}` : ''}`,
+        `${tx.type === 'income' ? '📈' : '📉'} <b>${esc(short(tx.description))}</b> — ${formatRupiah(tx.amount)}\n` +
+        `   <i>${esc(category?.name ?? tx.category)}</i>${label ? ` · ${label}` : ''}` +
+        (tx.review ? ' · ⚠️ cek lagi' : ''),
     })
   }
 
@@ -422,10 +498,12 @@ export async function handleParsed(
   }
 
   const plural = saved.length > 1 ? `${saved.length} transaksi` : 'Transaksi'
-  let reply = `✅ ${plural} berhasil dicatat!\n\n` + saved.map((s) => s.text).join('\n\n')
+  const head =
+    duplicates === saved.length ? `✅ ${plural} sudah tercatat sebelumnya.` : `✅ ${plural} berhasil dicatat!`
+  let reply = `${head}\n\n` + saved.map((s) => s.text).join('\n\n')
 
   if (parsed.action === 'save_transactions' && parsed.clarification) {
-    reply += `\n\n❓ ${parsed.clarification}`
+    reply += `\n\n❓ ${esc(parsed.clarification)}`
   } else {
     reply += `\n\nLihat semua: ${APP_URL}/dashboard/transactions`
   }

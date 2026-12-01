@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import crypto from 'crypto'
-import { createClient, createAdminClient } from '@/utils/supabase/server'
+import { createClient } from '@/utils/supabase/server'
+import { createAdminClient } from '@/utils/supabase/admin'
 import { PAYMENT_EXPIRY_MINUTES } from '@/lib/constants'
 import { getSettings, isPromoActive } from '@/lib/settings'
 
@@ -52,7 +53,10 @@ export async function POST() {
     .update(`${merchantCode}${timestamp}${apiKey}`)
     .digest('hex')
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL
+  if (!appUrl) {
+    return NextResponse.json({ error: 'NEXT_PUBLIC_APP_URL belum diset' }, { status: 500 })
+  }
   const baseUrl = IS_SANDBOX
     ? 'https://api-sandbox.duitku.com/api/merchant/createInvoice'
     : 'https://api-prod.duitku.com/api/merchant/createInvoice'
@@ -91,20 +95,23 @@ export async function POST() {
     }),
   })
 
-  const duitkuData = await duitkuRes.json() as {
-    statusCode: string
-    statusMessage: string
-    reference: string
-    paymentUrl: string
+  const duitkuData = await duitkuRes.json().catch(() => null) as {
+    statusCode?: string
+    statusMessage?: string
+    reference?: string
+    paymentUrl?: string
+  } | null
+
+  if (!duitkuRes.ok || !duitkuData || duitkuData.statusCode !== '00' || !duitkuData.reference || !duitkuData.paymentUrl) {
+    console.error('[subscription/create] Duitku gagal', duitkuRes.status, duitkuData?.statusMessage)
+    return NextResponse.json({ error: duitkuData?.statusMessage ?? 'Gagal membuat tagihan pembayaran' }, { status: 502 })
   }
 
-  if (duitkuData.statusCode !== '00') {
-    return NextResponse.json({ error: duitkuData.statusMessage }, { status: 400 })
-  }
-
-  // Save pending payment record for idempotency tracking
-  const adminSupabase = await createAdminClient()
-  await adminSupabase.from('payments').insert({
+  // Simpan tagihan pending. Webhook hanya mengaktifkan Premium untuk order yang
+  // tercatat di sini, jadi kegagalan insert harus menggagalkan request.
+  // Wajib service role murni: client berbasis cookie berjalan sebagai user dan
+  // INSERT ke payments dicabut untuk role authenticated.
+  const { error: insertErr } = await createAdminClient().from('payments').insert({
     user_id: user.id,
     gateway_reference: duitkuData.reference,
     merchant_order_id: merchantOrderId,
@@ -114,6 +121,10 @@ export async function POST() {
     payment_method: 'DUITKU',
     expires_at: new Date(Date.now() + PAYMENT_EXPIRY_MINUTES * 60 * 1000).toISOString(),
   })
+  if (insertErr) {
+    console.error('[subscription/create] insert payment gagal', insertErr.message)
+    return NextResponse.json({ error: 'Gagal menyimpan tagihan. Coba lagi.' }, { status: 500 })
+  }
 
   return NextResponse.json({
     payment_url: duitkuData.paymentUrl,

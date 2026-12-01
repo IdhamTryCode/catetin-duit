@@ -96,7 +96,7 @@ export default function LoginPage() {
               <FormItem>
                 <FormLabel className="text-sm font-semibold">Email</FormLabel>
                 <FormControl>
-                  <Input placeholder="nama@email.com" type="email" className={AUTH_INPUT} {...field} />
+                  <Input placeholder="nama@email.com" type="email" autoComplete="email" className={AUTH_INPUT} {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -117,6 +117,7 @@ export default function LoginPage() {
                   <div className="relative">
                     <Input
                       placeholder="Minimal 8 karakter"
+                      autoComplete="current-password"
                       type={showPassword ? 'text' : 'password'}
                       className={cn(AUTH_INPUT, 'pr-[72px]')}
                       {...field}

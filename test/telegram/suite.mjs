@@ -100,7 +100,9 @@ console.log('\n═══ FLOW USER BARU ═══')
       const a = await H.handleParsed(db, prof, parsed, 'uji', k)
       const b = await H.handleParsed(db, prof, parsed, 'uji', k)
       ok('10. simpan pertama berhasil', a.includes('berhasil dicatat'))
-      ok('11. update dobel → TIDAK tersimpan dua kali', b.includes('Gagal menyimpan'), '(dedupe menolak, benar)')
+      // Update terkirim ulang: tidak disimpan lagi, tapi pengguna diberi tahu sudah tercatat
+      // (bukan "gagal", yang membuatnya mengetik ulang dan tercatat dobel).
+      ok('11. update dobel → TIDAK tersimpan dua kali', b.includes('sudah tercatat'), '(dedupe menolak, benar)')
       const { count } = await db.from('transactions')
         .select('*', { count: 'exact', head: true }).eq('dedupe_key', 'test:dedupe:1:0')
       ok('12. hanya 1 baris di DB', count === 1, `count=${count}`)
@@ -128,7 +130,7 @@ console.log('\n═══ FLOW USER BARU ═══')
       const emoji = await H.handleParsed(db, prof, { action: 'save_transactions', transactions: [
         { type: 'expense', amount: 7000, category: 'Makanan & Minuman', description: '🍜 Mie "pedas" & <script>alert(1)</script>', confidence: 0.9 },
       ]}, 'x', 'test:emoji:1')
-      ok('16. emoji + kutip + HTML → tersimpan apa adanya', emoji.includes('berhasil dicatat'))
+      ok('16. emoji + kutip + HTML → tersimpan apa adanya', emoji.includes('berhasil dicatat') && emoji.includes('&lt;script&gt;'))
 
       const catNew = await H.handleParsed(db, prof, { action: 'create_category', name: 'UjiKategoriXYZ', type: 'expense', icon: '🧪' }, 'x', 'test:cat:1')
       ok('17. buat kategori baru', catNew.includes('berhasil ditambahkan'))

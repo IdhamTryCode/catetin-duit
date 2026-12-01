@@ -17,7 +17,7 @@ export function BottomNav() {
   const pathname = usePathname()
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-cd-line bg-white/95 backdrop-blur-md md:hidden">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-cd-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
       <div className="grid grid-cols-4 h-[62px] px-1">
         {tabs.map(({ href, label, icon: Icon }) => {
           const isActive = isNavActive(pathname, href)

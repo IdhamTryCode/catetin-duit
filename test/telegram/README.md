@@ -15,6 +15,10 @@ node dist-test/suite.mjs        # 34 kasus: flow user baru, idempotensi, edge ca
 node dist-test/parse-suite.mjs  # 16 kasus parser LLM (butuh LLM_API_KEY)
 ```
 
+esbuild membaca alias `@/` dari `tsconfig.json` (handlers & parse kini memakai
+`@/lib/security` dan `@/lib/dates`). Balasan bot berformat HTML, jadi
+pemeriksaan isi balasan memakai teks yang sudah di-escape (`&lt;`, `&amp;`).
+
 `suite.mjs` membaca kredensial Supabase dari
 `~/openclaw/catetin-duit-agent/.env`. `parse-suite.mjs` butuh
 `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` di environment.

@@ -8,22 +8,23 @@ export const dynamic = 'force-dynamic'
  * Kelola pendaftaran webhook Telegram.
  *
  * Dilindungi CRON_SECRET supaya tidak sembarang orang bisa mengalihkan
- * atau mematikan webhook produksi.
+ * atau mematikan webhook produksi. Kirim lewat header
+ * `Authorization: Bearer <CRON_SECRET>` (disarankan — tidak tercatat di log
+ * URL). `?secret=` masih diterima demi kompatibilitas.
  *
- *   GET    ?secret=...          → lihat status webhook saat ini
- *   POST   ?secret=...          → daftarkan webhook ke route ini
- *   DELETE ?secret=...          → hapus webhook (kembali ke long-polling VM)
- *
- * DELETE adalah jalur rollback: begitu webhook dihapus, gateway OpenClaw di
- * VM kembali menerima update lewat long-polling seperti sebelumnya.
+ *   GET            → lihat status webhook saat ini
+ *   POST           → daftarkan webhook ke route ini
+ *   POST ?drop=1   → sama, sekaligus buang update yang menumpuk di Telegram
+ *   DELETE         → hapus webhook = BOT BERHENTI menjawab (gateway OpenClaw
+ *                    di VM sudah tidak dipakai, jadi tidak ada jalur cadangan)
  */
 
 function auth(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET
   if (!secret) return false
   const provided =
-    request.nextUrl.searchParams.get('secret') ||
-    request.headers.get('authorization')?.replace(/^Bearer\s+/i, '')
+    request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
+    request.nextUrl.searchParams.get('secret')
   return !!provided && safeEqual(provided, secret)
 }
 
@@ -65,8 +66,9 @@ export async function POST(request: NextRequest) {
       // Hanya pesan biasa. Sebelumnya bot berlangganan semua jenis update
       // (business_message, poll_answer, chat_boost, ...) tanpa satu pun dipakai.
       allowed_updates: ['message'],
-      // Update yang menumpuk selama peralihan tidak perlu diproses ulang.
-      drop_pending_updates: true,
+      // Default: JANGAN buang pesan pengguna yang masih antre (mis. saat
+      // daftar ulang di tengah gangguan). Buang hanya bila diminta: ?drop=1.
+      drop_pending_updates: request.nextUrl.searchParams.get('drop') === '1',
     }),
   })
 
